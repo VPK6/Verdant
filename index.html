@@ -3273,7 +3273,95 @@
     const timerToggle = document.querySelector("#timer-toggle");
     const ringCircle = document.querySelector("#timer-ring-circle");
     const moodStatus = document.querySelector("#mood-status");
-    const audioPlayer = document.querySelector("#verdant-audio-player");
+    /* Audio adapter: plays the server stream when it works; if Render's IP is blocked by YouTube,
+       it transparently switches to YouTube's own player (runs in the visitor's browser, so no block).
+       It exposes the same API as <audio>, so the rest of the app is unchanged. */
+    const audioPlayer = (() => {
+      const el = document.querySelector("#verdant-audio-player");
+      const handlers = {};
+      const emit = (t) => (handlers[t] || []).slice().forEach((fn) => { try { fn({ type: t }); } catch {} });
+      let mode = "native", yt = null, ytReady = false, ytVid = "", ytPaused = true, ytTimer = null;
+      let curSrc = "", brokenUntil = 0, watchdog = null, ytVol = 0;
+      ["play", "pause", "ended", "timeupdate", "loadedmetadata", "durationchange"].forEach((t) =>
+        el.addEventListener(t, () => { if (mode === "native") emit(t); }));
+      const vidFrom = (s) => { const m = /\/api\/stream\/([A-Za-z0-9_-]{11})/.exec(s || ""); return m ? m[1] : ""; };
+      function loadYT(cb) {
+        if (window.YT && window.YT.Player) return cb();
+        const prev = window.onYouTubeIframeAPIReady;
+        window.onYouTubeIframeAPIReady = () => { if (typeof prev === "function") { try { prev(); } catch {} } cb(); };
+        if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+          const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(s);
+        }
+      }
+      function onState(e) {
+        const s = e.data;
+        if (s === 1) { ytPaused = false; emit("play"); emit("loadedmetadata"); }
+        else if (s === 2) { ytPaused = true; emit("pause"); }
+        else if (s === 0) { ytPaused = true; emit("ended"); }
+      }
+      function startYT(vid) {
+        mode = "yt"; ytVid = vid; ytPaused = true;
+        try { el.pause(); el.removeAttribute("src"); el.load(); } catch {}
+        loadYT(() => {
+          if (mode !== "yt") return;
+          if (yt && ytReady) { yt.loadVideoById(ytVid); return; }
+          if (yt) return;                       // still initialising: onReady will load the latest ytVid
+          let host = document.getElementById("yt-fallback-host");
+          if (!host) {
+            host = document.createElement("div"); host.id = "yt-fallback-host";
+            host.style.cssText = "position:fixed;left:-9999px;top:0;width:200px;height:200px;pointer-events:none;";
+            host.innerHTML = '<div id="yt-fallback-player"></div>'; document.body.appendChild(host);
+          }
+          yt = new window.YT.Player("yt-fallback-player", {
+            width: "200", height: "200",
+            playerVars: { autoplay: 1, controls: 0, playsinline: 1, rel: 0, origin: location.origin },
+            events: {
+              onReady: (ev) => { ytReady = true; ev.target.setVolume(ytVol); ev.target.loadVideoById(ytVid); },
+              onStateChange: onState,
+              onError: () => { emit("pause"); },
+            },
+          });
+          clearInterval(ytTimer);
+          ytTimer = setInterval(() => { if (mode === "yt" && yt && ytReady && !ytPaused) emit("timeupdate"); }, 500);
+        });
+      }
+      el.addEventListener("error", () => {
+        const vid = vidFrom(curSrc);
+        if (mode !== "native" || !vid) return;
+        brokenUntil = Date.now() + 15 * 60 * 1000;   // skip the slow server attempt for the next 15 min
+        startYT(vid);
+      });
+      return {
+        get src() { return curSrc; },
+        set src(v) {
+          curSrc = v || ""; clearTimeout(watchdog);
+          if (yt && ytReady) { try { yt.pauseVideo(); } catch {} }
+          const vid = vidFrom(curSrc);
+          if (vid && Date.now() < brokenUntil) { startYT(vid); return; }
+          mode = "native"; el.src = curSrc;
+          if (vid) watchdog = setTimeout(() => {      // server too slow / stuck: switch to YouTube player
+            if (mode === "native" && (el.readyState < 2 || el.paused && el.currentTime === 0)) {
+              brokenUntil = Date.now() + 15 * 60 * 1000; startYT(vid);
+            }
+          }, 9000);
+        },
+        load() { if (mode === "native") el.load(); },
+        play() {
+          if (mode === "native") return el.play();
+          if (yt && ytReady) yt.playVideo();
+          return Promise.resolve();
+        },
+        pause() { if (mode === "native") el.pause(); else if (yt && ytReady) yt.pauseVideo(); },
+        get paused() { return mode === "native" ? el.paused : ytPaused; },
+        get duration() { return mode === "native" ? el.duration : ((yt && ytReady && yt.getDuration && yt.getDuration()) || NaN); },
+        get currentTime() { return mode === "native" ? el.currentTime : ((yt && ytReady && yt.getCurrentTime && yt.getCurrentTime()) || 0); },
+        set currentTime(t) { if (mode === "native") el.currentTime = t; else if (yt && ytReady) yt.seekTo(t, true); },
+        get volume() { return el.volume; },
+        set volume(v) { el.volume = v; ytVol = Math.round(v * 100); if (yt && ytReady) { try { yt.setVolume(ytVol); } catch {} } },
+        addEventListener(t, fn) { (handlers[t] = handlers[t] || []).push(fn); },
+      };
+    })();
+    window.__verdantAudio = audioPlayer;
     const musicVolSlider = document.querySelector("[data-music-vol]");
     const nowPlayingTitle = document.querySelector("#now-playing-title");
     const activePlaylistLabel = document.querySelector("#active-playlist-label");
@@ -4522,7 +4610,7 @@ const helpBox = $("#voice-help"), typeInput = $("#voice-type");
 const intentEl = $("#voice-intent"), badgeEl = $("#voice-badge"), intentTextEl = $("#voice-intent-text"), aiPill = $("#voice-ai-pill");
 const dockPill = $("#voice-dock-pill"), dockLabel = $("#voice-dock-label"), dockTag = $("#voice-dock-tag"), dockStopBtn = $("#voice-dock-stop-btn");
 const navVoiceBtn = $("#nav-voice-btn");
-const viewer = $("#room-viewer"), audio = $("#verdant-audio-player");
+const viewer = $("#room-viewer"), audio = window.__verdantAudio || $("#verdant-audio-player");
 
 const store = {
   get: (k, d) => { try { const v = localStorage.getItem("verdant_voice_" + k); return v === null ? d : v; } catch { return d; } },
@@ -4641,7 +4729,7 @@ function startContinuousScroll(direction = "down", speedPxPerSec = 56) {
 });
 
 /* ---------- backend (website-only commands & AI parsing) ---------- */
-const BASES = [...new Set([location.origin.startsWith("http") ? location.origin : "", "http://localhost:4000", "http://127.0.0.1:4000"].filter(Boolean))];
+const BASES = location.origin.startsWith("http") ? [location.origin] : ["http://localhost:4000", "http://127.0.0.1:4000"];
 let goodBase = null;
 async function api(path, body) {
   for (const base of goodBase ? [goodBase] : BASES) {

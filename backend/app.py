@@ -98,6 +98,7 @@ if os.environ.get("YT_COOKIES", "").strip():
     except OSError:
         _YT_COOKIE_PATH = ""
 LAST_STREAM_ERROR = {"msg": "", "at": 0}
+_BOT_BLOCK_UNTIL = 0.0
 
 
 def _ydl_env_opts():
@@ -536,6 +537,7 @@ def _extract_stream_from_info(info):
 
 
 def resolve_youtube_direct_stream(video_id="", title="", artist=""):
+    global _BOT_BLOCK_UNTIL
     target_vid = (video_id or "").strip()
     if not target_vid:
         _, found = search_yt_like_user(f"{title} {artist}".strip(), limit=1)
@@ -549,6 +551,8 @@ def resolve_youtube_direct_stream(video_id="", title="", artist=""):
     cached = STREAM_URL_CACHE.get(target_vid)
     if cached and cached["expires_at"] > now:
         return target_vid, cached["url"]
+    if now < _BOT_BLOCK_UNTIL:          # YouTube is bot-blocking this server: do not waste 20s per click
+        return target_vid, ""
 
     target_url = f"https://www.youtube.com/watch?v={target_vid}"
     base_opts = {
@@ -569,6 +573,7 @@ def resolve_youtube_direct_stream(video_id="", title="", artist=""):
         attempts.append(o)
 
     last_err = ""
+    bot_hits = 0
     for opts in attempts:
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
@@ -579,8 +584,14 @@ def resolve_youtube_direct_stream(video_id="", title="", artist=""):
                     return target_vid, stream_url
         except Exception as exc:
             last_err = str(exc)[:300]
+            if "sign in" in last_err.lower() or "not a bot" in last_err.lower():
+                bot_hits += 1
+                if bot_hits >= 2:
+                    break
             continue
 
+    if bot_hits >= 2:
+        _BOT_BLOCK_UNTIL = time.time() + 600
     LAST_STREAM_ERROR.update({"msg": last_err or "no playable audio format", "at": int(now)})
     log.warning("yt-dlp could not resolve %s: %s", target_vid, last_err)
     return target_vid, ""
@@ -670,12 +681,13 @@ def resolve_playlist_tracks(_, info, playlistId):
 def resolve_play_full_song(_, info, videoId="", title="", artist=""):
     safe_vid = videoId if VIDEO_ID_RE.match(videoId or "") else ""
     videoId = safe_vid
-    resolved_vid, direct_url = resolve_youtube_direct_stream(
-        video_id=safe_vid,
-        title=clean_text(title, 200),
-        artist=clean_text(artist, 200),
-    )
-    stream_path = f"/api/stream/{resolved_vid}" if (resolved_vid and direct_url) else ""
+    resolved_vid = safe_vid
+    if not resolved_vid:
+        _, found = search_yt_like_user(f"{clean_text(title, 200)} {clean_text(artist, 200)}".strip(), limit=1)
+        if found and found[0].get("videoId"):
+            resolved_vid = found[0]["videoId"]
+    # The browser tries /api/stream first and falls back to YouTube's own player if the server is blocked.
+    stream_path = f"/api/stream/{resolved_vid}" if resolved_vid else ""
     return {
         "id": f"yt-{resolved_vid or videoId or uuid.uuid4().hex[:6]}",
         "videoId": resolved_vid or (videoId or ""),
