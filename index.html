@@ -3281,7 +3281,10 @@
       const handlers = {};
       const emit = (t) => (handlers[t] || []).slice().forEach((fn) => { try { fn({ type: t }); } catch {} });
       let mode = "native", yt = null, ytReady = false, ytVid = "", ytPaused = true, ytTimer = null;
-      let curSrc = "", brokenUntil = 0, watchdog = null, ytVol = 0;
+      let curSrc = "", watchdog = null, ytVol = 0;
+      // On a hosted site (Render) YouTube blocks the server's IP, so skip the slow server attempt and use
+      // YouTube's player straight away. On localhost the server stream is tried first.
+      let brokenUntil = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 0 : Infinity;
       ["play", "pause", "ended", "timeupdate", "loadedmetadata", "durationchange"].forEach((t) =>
         el.addEventListener(t, () => { if (mode === "native") emit(t); }));
       const vidFrom = (s) => { const m = /\/api\/stream\/([A-Za-z0-9_-]{11})/.exec(s || ""); return m ? m[1] : ""; };
@@ -3299,13 +3302,9 @@
         else if (s === 2) { ytPaused = true; emit("pause"); }
         else if (s === 0) { ytPaused = true; emit("ended"); }
       }
-      function startYT(vid) {
-        mode = "yt"; ytVid = vid; ytPaused = true;
-        try { el.pause(); el.removeAttribute("src"); el.load(); } catch {}
+      function ensureYT() {
         loadYT(() => {
-          if (mode !== "yt") return;
-          if (yt && ytReady) { yt.loadVideoById(ytVid); return; }
-          if (yt) return;                       // still initialising: onReady will load the latest ytVid
+          if (yt) return;
           let host = document.getElementById("yt-fallback-host");
           if (!host) {
             host = document.createElement("div"); host.id = "yt-fallback-host";
@@ -3316,7 +3315,7 @@
             width: "200", height: "200",
             playerVars: { autoplay: 1, controls: 0, playsinline: 1, rel: 0, origin: location.origin },
             events: {
-              onReady: (ev) => { ytReady = true; ev.target.setVolume(ytVol); ev.target.loadVideoById(ytVid); },
+              onReady: (ev) => { ytReady = true; try { ev.target.setVolume(ytVol); } catch {} if (mode === "yt" && ytVid) ev.target.loadVideoById(ytVid); },
               onStateChange: onState,
               onError: () => { emit("pause"); },
             },
@@ -3325,12 +3324,18 @@
           ytTimer = setInterval(() => { if (mode === "yt" && yt && ytReady && !ytPaused) emit("timeupdate"); }, 500);
         });
       }
+      function startYT(vid) {
+        mode = "yt"; ytVid = vid; ytPaused = true;
+        try { el.pause(); el.removeAttribute("src"); el.load(); } catch {}
+        if (yt && ytReady) yt.loadVideoById(vid); else ensureYT();
+      }
       el.addEventListener("error", () => {
         const vid = vidFrom(curSrc);
         if (mode !== "native" || !vid) return;
         brokenUntil = Date.now() + 15 * 60 * 1000;   // skip the slow server attempt for the next 15 min
         startYT(vid);
       });
+      if (Date.now() < brokenUntil) setTimeout(ensureYT, 1200);   // preload the player so the first song starts fast
       return {
         get src() { return curSrc; },
         set src(v) {
