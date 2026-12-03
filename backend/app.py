@@ -85,6 +85,30 @@ CORS(
 
 ytmusic = YTMusic()
 
+# ---- yt-dlp environment options (Render/datacenter IPs are often bot-checked by YouTube) ----
+# Optional env vars on Render:
+#   YT_COOKIES   = full contents of a Netscape-format cookies.txt exported from a *throwaway* Google account
+#   YTDLP_PROXY  = e.g. http://user:pass@host:port (residential proxy), only if cookies alone are not enough
+_YT_COOKIE_PATH = ""
+if os.environ.get("YT_COOKIES", "").strip():
+    try:
+        _YT_COOKIE_PATH = os.path.join("/tmp", "yt_cookies.txt")
+        with open(_YT_COOKIE_PATH, "w", encoding="utf-8") as _fh:
+            _fh.write(os.environ["YT_COOKIES"].strip() + "\n")
+    except OSError:
+        _YT_COOKIE_PATH = ""
+LAST_STREAM_ERROR = {"msg": "", "at": 0}
+
+
+def _ydl_env_opts():
+    opts = {}
+    if _YT_COOKIE_PATH:
+        opts["cookiefile"] = _YT_COOKIE_PATH
+    if os.environ.get("YTDLP_PROXY", "").strip():
+        opts["proxy"] = os.environ["YTDLP_PROXY"].strip()
+    return opts
+
+
 GEMINI_API_KEY = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
 genai_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 init_voice(genai_client)
@@ -285,8 +309,8 @@ def get_global_trending_yt(limit=20):
             })
             if len(tracks) >= limit:
                 break
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("Trending charts failed: %r", exc)
 
     try:
         raw_pl = ytmusic.search("global top songs", filter="playlists", limit=10)
@@ -532,19 +556,19 @@ def resolve_youtube_direct_stream(video_id="", title="", artist=""):
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        "socket_timeout": 15,
+        "retries": 2,
+        **_ydl_env_opts(),
     }
-    attempts = [
-        base_opts,
-        {
-            **base_opts,
-            "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
-        },
-        {
-            **base_opts,
-            "extractor_args": {"youtube": {"player_client": ["ios", "mweb"]}},
-        },
-    ]
+    clients = [None, ["tv", "web_safari"], ["mweb"], ["android_vr"], ["ios"], ["web_embedded"]]
+    attempts = []
+    for c in clients:
+        o = dict(base_opts)
+        if c:
+            o["extractor_args"] = {"youtube": {"player_client": c}}
+        attempts.append(o)
 
+    last_err = ""
     for opts in attempts:
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
@@ -553,9 +577,12 @@ def resolve_youtube_direct_stream(video_id="", title="", artist=""):
                 if stream_url:
                     STREAM_URL_CACHE[target_vid] = {"url": stream_url, "expires_at": now + 900}
                     return target_vid, stream_url
-        except Exception:
+        except Exception as exc:
+            last_err = str(exc)[:300]
             continue
 
+    LAST_STREAM_ERROR.update({"msg": last_err or "no playable audio format", "at": int(now)})
+    log.warning("yt-dlp could not resolve %s: %s", target_vid, last_err)
     return target_vid, ""
 
 
@@ -779,6 +806,24 @@ def get_playlist_by_id(playlist_id):
     return jsonify(detail)
 
 
+@app.get("/api/diag")
+@rate_limit("diag", 10, 60)
+def diag():
+    """Open /api/diag?v=VIDEO_ID on your live site to see exactly why playback fails."""
+    vid = request.args.get("v", "dQw4w9WgXcQ")
+    if not VIDEO_ID_RE.match(vid):
+        return jsonify({"error": "bad id"}), 400
+    _, url = resolve_youtube_direct_stream(video_id=vid)
+    return jsonify({
+        "yt_dlp_version": yt_dlp.version.__version__,
+        "cookies_loaded": bool(_YT_COOKIE_PATH),
+        "proxy_set": bool(os.environ.get("YTDLP_PROXY")),
+        "resolved": bool(url),
+        "host_ok": _stream_host_ok(url) if url else False,
+        "last_error": LAST_STREAM_ERROR["msg"] if not url else "",
+    })
+
+
 @app.get("/api/stream/<video_id>")
 @rate_limit("stream", 120, 60)
 def stream_full_song(video_id):
@@ -786,7 +831,10 @@ def stream_full_song(video_id):
         return jsonify({"error": "Invalid video id."}), 400
     _, direct_url = resolve_youtube_direct_stream(video_id=video_id)
     if not direct_url or not _stream_host_ok(direct_url):
-        return jsonify({"error": "Unable to resolve full audio stream."}), 404
+        hint = LAST_STREAM_ERROR["msg"]
+        bot = "sign in" in hint.lower() or "bot" in hint.lower()
+        return jsonify({"error": "Unable to resolve full audio stream.",
+                        "reason": "youtube_bot_check" if bot else "resolve_failed"}), 404
 
     req_headers = {"User-Agent": "Mozilla/5.0"}
     if request.headers.get("Range"):
