@@ -4,7 +4,7 @@ A mood-based focus and music studio. Pick an atmosphere, step into an animated r
 
 **Live demo:** _add your Render link here_ · **Demo video:** _add your link here_
 
-![Verdant screenshot](docs/screenshot.png)
+![Verdant screenshot](assets/screenshot.png)
 
 ## Features
 - **Mood atmospheres** – four moods that retheme the whole page, with 3D-tilting cards and an interactive cutaway house.
