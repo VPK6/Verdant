@@ -1,0 +1,21 @@
+# One-click deploy on Render (https://render.com): New + > Blueprint > pick your GitHub repo.
+services:
+  - type: web
+    name: verdant
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: waitress-serve --host=0.0.0.0 --port=$PORT app:app
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: HOST
+        value: 0.0.0.0
+      - key: FLASK_DEBUG
+        value: "0"
+      - key: VERDANT_SECRET_KEY
+        generateValue: true
+      - key: GEMINI_API_KEY        # optional: enables AI mood mixes. Paste the value in Render's dashboard, never in code.
+        sync: false
