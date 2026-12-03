@@ -2047,7 +2047,85 @@
         justify-content: space-between;
       }
     }
-  </style>
+  
+    /* ---- Automatic Desktop + Mobile Layout Switch ---- */
+    @media (max-width: 760px) {
+      .hero {
+        height: clamp(620px, 105vw, 820px);
+      }
+      .hero-scene,
+      .hero-hills,
+      .album-arc,
+      #album-arc-canvas {
+        height: clamp(440px, 78vw, 620px);
+      }
+      .site-nav {
+        height: auto;
+        min-height: 64px;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 0 0 28px 28px;
+      }
+      .nav-link {
+        flex: 0 1 auto;
+        height: 36px;
+        padding: 0 12px;
+        font-size: 12px;
+      }
+      .profile {
+        position: static;
+        transform: none;
+        height: 36px;
+        padding: 0 12px;
+        font-size: 12px;
+      }
+      .moods {
+        display: flex;
+        flex-direction: column;
+        aspect-ratio: auto;
+        min-height: 720px;
+        padding: 0 0 32px;
+      }
+      .house-stage {
+        position: relative;
+        top: auto;
+        left: auto;
+        width: min(92vw, 480px);
+        height: auto;
+        aspect-ratio: 764 / 720;
+        margin: 0 auto;
+      }
+      .mood-copy,
+      .mood-pill-bar {
+        position: relative;
+        top: auto;
+        left: auto;
+        width: 100%;
+        margin: 14px auto 0;
+      }
+      .mix-panel {
+        grid-template-columns: 1fr;
+        gap: 12px;
+        padding: 14px 16px;
+      }
+      .deck-main-grid {
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+      .vinyl-disc-wrap {
+        width: min(240px, 64vw);
+        height: min(240px, 64vw);
+      }
+      .voice-dock-pill {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        justify-content: space-between;
+      }
+    }
+</style>
 </head>
 <body class="theme-default">
   <a class="skip-link" href="#main">Skip to main content</a>
