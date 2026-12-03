@@ -2,7 +2,7 @@
 
 A mood-based focus and music studio. Pick an atmosphere, step into an animated room, run a focus timer, and control everything with your voice.
 
-**Live demo:** [Render link](https://verdant-grq2.onrender.com) 
+**Live demo:** https://verdant-grq2.onrender.com
 
 ![Verdant screenshot](assets/screenshot.png)
 
