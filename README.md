@@ -2,8 +2,6 @@
 
 A mood-based focus and music studio. Pick an atmosphere, step into an animated room, run a focus timer, and control everything with your voice.
 
-**Live demo:** _add your Render link here_ · **Demo video:** _add your link here_
-
 ![Verdant screenshot](assets/screenshot.png)
 
 ## Features
