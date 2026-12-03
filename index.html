@@ -1987,6 +1987,66 @@
     .room-depth-canvas { position: absolute; z-index: 0; inset: 0; display: block; width: 100%; height: 100%; }
     .room-scene.has-depth .room-video { opacity: 0; }
 
+
+    /* ---- Responsive Mobile & Tablet Layout ---- */
+    @media (max-width: 900px) {
+      .hero {
+        height: clamp(640px, 95vw, 860px);
+      }
+      .hero-scene,
+      #album-arc-canvas {
+        height: clamp(460px, 72vw, 640px);
+      }
+      .site-nav {
+        height: auto;
+        min-height: 68px;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px 10px;
+        padding: 12px 16px;
+        border-radius: 0 0 32px 32px;
+      }
+      .nav-link {
+        flex: 0 1 auto;
+        height: 36px;
+        padding: 0 14px;
+        font-size: 13px;
+      }
+      .profile {
+        position: static;
+        transform: none;
+        height: 36px;
+        padding: 0 14px;
+        font-size: 13px;
+      }
+      .profile:hover {
+        transform: translateY(-2px);
+      }
+    }
+
+    @media (max-width: 600px) {
+      .hero {
+        height: 620px;
+      }
+      .hero-scene,
+      #album-arc-canvas {
+        height: 450px;
+      }
+      .studio {
+        padding: 0 14px 88px;
+      }
+      .mix-panel {
+        grid-template-columns: 1fr;
+        gap: 12px;
+        padding: 14px 16px;
+      }
+      .voice-dock-pill {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        justify-content: space-between;
+      }
+    }
   </style>
 </head>
 <body class="theme-default">
@@ -2055,12 +2115,12 @@
         return geom;
       }
 
-      const cardSize = 224;
-      const cardGeom = createRoundedCardGeometry(cardSize, cardSize, 18);
+      const baseCardSize = 224;
+      const cardGeom = createRoundedCardGeometry(baseCardSize, baseCardSize, 18);
       const loader = new THREE.TextureLoader();
 
-      const arcRadius = 740;
-      const arcCenterY = -610;
+      let arcRadius = 740;
+      let arcCenterY = -610;
       const stepDeg = 12;
       const totalCards = cardUrls.length;
       const loopSpanDeg = totalCards * stepDeg;
@@ -2089,6 +2149,11 @@
       function handleResize() {
         const w = container.clientWidth || window.innerWidth;
         const h = container.clientHeight || 742;
+        const scale = Math.min(1, Math.max(0.52, w / 1180));
+        arcRadius = 740 * scale;
+        arcCenterY = -610 * scale + (w < 600 ? 45 : 0);
+        cardMeshes.forEach(({ mesh }) => mesh.scale.setScalar(scale));
+
         camera.left = -w / 2;
         camera.right = w / 2;
         camera.top = h / 2;
@@ -2096,6 +2161,7 @@
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
       }
+      handleResize();
       window.addEventListener("resize", handleResize);
 
       const angularSpeedDegPerSec = 3.0;
